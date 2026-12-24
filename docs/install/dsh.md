@@ -14,6 +14,13 @@ Update:
 dsh plugin --profile web update context-mode
 ```
 
+From this repository's release package (no npm publish needed):
+
+```sh
+gh release download --repo SXnoshy/dsh-context-mode --pattern context-mode-dsh.tgz
+dsh plugin --profile web add "$PWD/context-mode-dsh.tgz"
+```
+
 Check: `context-mode doctor`, or inside DSH call the `ctx_doctor` tool, or run `/ctx-doctor`.
 
 DSH reads the bundle from the active profile. The default profile is `web`; set `DSH_PROFILE` to use another profile, and `DSH_HOME` when DSH keeps its home outside `~/.dsh`.
