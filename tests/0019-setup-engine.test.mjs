@@ -999,6 +999,86 @@ exit 0`);
     assert.equal(existsSync(path.join(s.home, ".pi")), false);
   });
 
+  // ADR-0028: DSH installs a bundle into a profile with `dsh plugin --profile <profile> add <pkgDir>`; the profile's
+  // package.json lists context-mode in dependencies and dsh.profile.bundles, and the installed package keeps
+  // dsh.bundle.patch. Doctor reads those three facts; remove runs DSH's own remove verb.
+  function dshSandbox(t) {
+    const s = sandbox(t);
+    const log = path.join(s.root, "dsh.log");
+    const helper = path.join(s.root, "dsh-fake.mjs");
+    writeFileSync(helper, `
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+const [home, ...args] = process.argv.slice(2);
+const profile = args[2];
+const dir = join(home, ".dsh", "profiles", profile);
+const pkgFile = join(dir, "package.json");
+const read = () => { try { return JSON.parse(readFileSync(pkgFile, "utf8")); } catch { return {}; } };
+const write = (d) => { mkdirSync(dirname(pkgFile), { recursive: true }); writeFileSync(pkgFile, JSON.stringify(d, null, 2) + "\\n"); };
+const action = args[3];
+if (action === "add") {
+  const pkg = args[4];
+  mkdirSync(join(dir, "node_modules"), { recursive: true });
+  rmSync(join(dir, "node_modules", "context-mode"), { recursive: true, force: true });
+  cpSync(pkg, join(dir, "node_modules", "context-mode"), { recursive: true });
+  const d = read();
+  d.dependencies = { ...(d.dependencies ?? {}), "context-mode": "file:" + pkg };
+  d.dsh = { ...(d.dsh ?? {}), profile: { ...(d.dsh?.profile ?? {}), bundles: [...new Set([...(d.dsh?.profile?.bundles ?? []), "context-mode"])] } };
+  write(d);
+} else if (action === "remove") {
+  const d = read();
+  if (d.dependencies) delete d.dependencies["context-mode"];
+  if (Array.isArray(d.dsh?.profile?.bundles)) d.dsh.profile.bundles = d.dsh.profile.bundles.filter((x) => x !== "context-mode");
+  write(d);
+  rmSync(join(dir, "node_modules", "context-mode"), { recursive: true, force: true });
+} else if (action === "list") {
+  if (existsSync(join(dir, "node_modules", "context-mode"))) console.log("context-mode 2.0.0");
+}
+`);
+    fakeBin(s.root, "dsh", `echo "$@" >> "${log}"\n"${NODE}" "${helper}" "${s.home}" "$@"\nexit 0`);
+    writeFileSync(path.join(s.pkgDir, "package.json"), JSON.stringify({ name: "context-mode", version: "2.0.0", dsh: { bundle: { patch: "./cordis.patch.yml" } } }));
+    writeFileSync(path.join(s.pkgDir, "cordis.patch.yml"), "plugins:\n  - id: context-mode\n    name: ./dsh/index.js\n");
+    return { ...s, log, profileDir: path.join(s.home, ".dsh", "profiles", "web") };
+  }
+
+  test("DSH setup --agents dsh plans `dsh plugin --profile web add <pkgDir>`, doctor passes, remove runs DSH's remove verb (ADR-0028)", { skip: process.platform === "win32" && "fake agent binaries are sh scripts" }, async (t) => {
+    const s = dshSandbox(t);
+    const opts = { home: s.home, pkgDir: s.pkgDir, env: s.env, agents: ["dsh"] };
+    const before = (await runDoctor(opts)).agents[0];
+    assert.equal(before.status, "FAIL", JSON.stringify(before, null, 2));
+    assert.equal(before.reason, "not set up, run context-mode setup");
+    const dry = await runSetup({ ...opts, runId: "d", dryRun: true });
+    assert.deepEqual(dry.agents[0].changes.flatMap((c) => c.command ? [c.command.join(" ")] : []), [`dsh plugin --profile web add ${s.pkgDir}`]);
+    const res = await runSetup({ ...opts, runId: "r" });
+    assert.equal(res.agents[0].status, "PASS", JSON.stringify(res.agents[0], null, 2));
+    const pkg = JSON.parse(readFileSync(path.join(s.profileDir, "package.json"), "utf8"));
+    assert.ok(Object.hasOwn(pkg.dependencies, "context-mode"));
+    assert.deepEqual(pkg.dsh.profile.bundles, ["context-mode"]);
+    assert.ok(existsSync(path.join(s.profileDir, "node_modules", "context-mode", "cordis.patch.yml")));
+    assert.ok(readFileSync(s.log, "utf8").split("\n").includes(`plugin --profile web add ${s.pkgDir}`));
+    const after = (await runDoctor(opts)).agents[0];
+    assert.equal(after.status, "PASS", JSON.stringify(after, null, 2));
+    rmSync(path.join(s.profileDir, "node_modules", "context-mode"), { recursive: true, force: true });
+    const broken = (await runDoctor(opts)).agents[0];
+    assert.equal(broken.status, "FAIL", JSON.stringify(broken, null, 2));
+    assert.equal(broken.reason, "not set up, run context-mode setup");
+    runRemove({ home: s.home, env: s.env });
+    assert.ok(readFileSync(s.log, "utf8").split("\n").includes("plugin --profile web remove context-mode"));
+    assert.equal(existsSync(path.join(s.profileDir, "node_modules", "context-mode")), false);
+    assert.equal((await runDoctor(opts)).agents[0].status, "FAIL");
+  });
+
+  test("DSH_PROFILE selects the profile setup and doctor use (ADR-0028)", { skip: process.platform === "win32" && "fake agent binaries are sh scripts" }, async (t) => {
+    const s = dshSandbox(t);
+    const env = { ...s.env, DSH_PROFILE: "desktop" };
+    const opts = { home: s.home, pkgDir: s.pkgDir, env, agents: ["dsh"] };
+    const res = await runSetup({ ...opts, runId: "r" });
+    assert.equal(res.agents[0].status, "PASS", JSON.stringify(res.agents[0], null, 2));
+    assert.ok(existsSync(path.join(s.home, ".dsh", "profiles", "desktop", "node_modules", "context-mode", "cordis.patch.yml")));
+    assert.equal(existsSync(path.join(s.home, ".dsh", "profiles", "web")), false);
+    assert.equal((await runDoctor(opts)).agents[0].status, "PASS");
+  });
+
   // D-SETUP-SLOW-1: a first run of an agent CLI can unpack its own package before `mcp add` answers (copilot on a fresh
   // Windows runner took over 10 s, so spawnSync gave status null and setup rolled back). Install steps get a longer limit.
   test("setup: an agent CLI whose install step takes 11 s still installs (D-SETUP-SLOW-1)", { skip: process.platform === "win32" && "fake agent binaries are sh scripts" }, async (t) => {

@@ -834,6 +834,7 @@ describe("ADR-0010 doctor D3 fix: setup fixes a wrong or missing MCP entry (D-D3
       // D-R38-PI-D3-1: Pi's fix is its own install command (owner rule: each agent's native install).
       if (row.id === "pi") assert.equal(d3.fixCommand, "pi install npm:context-mode", d3.detail);
       else if (row.id === "omp") assert.equal(d3.fixCommand, "omp plugin install context-mode", d3.detail); // ADR-0026 T28
+      else if (row.id === "dsh") assert.equal(d3.fixCommand, "dsh plugin --profile web add context-mode", d3.detail); // ADR-0028
       else if (d3.detail.includes("MCP entry")) assert.equal(d3.fixCommand, `context-mode setup --agents ${row.id}`, row.id + ": " + d3.detail);
       else assert.ok(d3.fixCommand === "run ctx_upgrade" || d3.fixCommand.startsWith("context-mode setup"), row.id + ": " + d3.fixCommand);
     });
@@ -3120,10 +3121,10 @@ describe("ADR-0010 doctor: hook-runs check per agent (GP11)", { concurrency: CON
     return { home, env, reg: buildRegistry({ home, pkgDir, env }) };
   }
 
-  test("H5: doctor hook-runs PASSES on all 11 hosts with the real hook: the large shell read gets the saving effect", (t) => {
+  test("H5: doctor hook-runs PASSES on all 12 hosts with the real hook: the large shell read gets the saving effect", (t) => {
     const s = sandbox(t, REAL_HOOK);
     assert.equal(s.reg.length, ADAPTERS.length);
-    assert.equal(s.reg.length, 11); // ADR-0026: omp is the 11th row
+    assert.equal(s.reg.length, 12); // ADR-0026: omp is the 11th row; ADR-0028: dsh is the 12th
     for (const row of s.reg) {
       const c = hookRunsCheck(row, s.env);
       assert.equal(c.name, "hook-runs", row.id);
@@ -3161,7 +3162,7 @@ describe("ADR-0010 doctor: setup then doctor round trip (GP11)", () => {
 
   const REPO = path.resolve(import.meta.dirname, "..");
   const SKILLS = ["ctx-doctor", "ctx-stats", "ctx-upgrade"];
-  const HOSTS = ["claude-code", "codex", "copilot-cli", "gemini", "kiro", "omp", "opencode", "pi", "qwen", "vscode", "zcode"]; // ADR-0026: omp is the 11th
+  const HOSTS = ["claude-code", "codex", "copilot-cli", "gemini", "kiro", "omp", "opencode", "pi", "qwen", "vscode", "zcode", "dsh"]; // ADR-0026: omp is the 11th; ADR-0028: dsh is the 12th
   const FILE_HOSTS = ["codex", "copilot-cli", "kiro", "opencode", "vscode", "zcode"]; // setup runs for these
   const ENTRY_HOSTS = ["codex", "kiro", "opencode", "vscode", "zcode"]; // setup writes the MCP/plugin entry into a host config file (copilot-cli: the entry ships in the plugin manifest)
 
@@ -3298,7 +3299,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
     assert.equal(readFileSync(toml, "utf8").includes(tomlBefore.slice(tomlBefore.indexOf("[mcp_servers.context-mode.tools"))), true);
   });
 
-  test("[D-DOC-RT-1] all 11 hosts: after setup, D4 is clean and D3 names no MCP entry for a host whose entry setup wrote", async (t) => {
+  test("[D-DOC-RT-1] all 12 hosts: after setup, D4 is clean and D3 names no MCP entry for a host whose entry setup wrote", async (t) => {
     const s = sandbox(t);
     mkdirSync(s.tmp, { recursive: true });
     const res = await runSetup({ home: s.home, pkgDir: s.pkgDir, env: s.env, agents: FILE_HOSTS, runId: "r1" });

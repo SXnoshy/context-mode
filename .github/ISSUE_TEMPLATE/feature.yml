@@ -21,6 +21,7 @@ body:
         - pi
         - opencode
         - omp
+        - dsh
     validations:
       required: true
   - type: textarea

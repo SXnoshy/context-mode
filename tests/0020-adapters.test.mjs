@@ -18,6 +18,7 @@ import * as kiro from "../src/adapters/kiro.ts";
 import * as zcode from "../src/adapters/zcode.ts";
 import * as pi from "../src/adapters/pi.ts";
 import * as opencode from "../src/adapters/opencode.ts";
+import * as dsh from "../src/adapters/dsh.ts";
 import { CLIENT_NAME_TO_PLATFORM } from "../src/core/contracts/client-map.ts";
 import { HOST_SHAPES, replyErrors, shapeErrors } from "../src/core/ops/hook-shape.ts";
 import { spawnSync } from "node:child_process";
@@ -56,6 +57,7 @@ describe("ADR-0020 adapters", () => {
       pi: ["in-process", "pi:ctx.cwd", "", "pi-flag", "none", 0, "deny-reason"],
       omp: ["in-process", "pi:ctx.cwd", "", "pi-flag", "none", 0, "deny-reason"], // ADR-0026 D-OMP-ROW-1
       opencode: ["in-process", "spawn-cwd", "", "opencode-cache", "none", 0, "deny-reason"],
+      dsh: ["in-process", "spawn-cwd", "", "pending-flag", "none", 0, "deny-reason"], // ADR-0028
     };
 
     const CLAUDE_NATIVE = { shell: ["Bash"], read: ["Read"], grep: ["Grep"], webfetch: ["WebFetch"], edit: ["Write", "Edit", "NotebookEdit"] };
@@ -73,6 +75,7 @@ describe("ADR-0020 adapters", () => {
       pi: { shell: ["bash", "powershell"], read: ["read"] }, // D-HA-PI-NAMES-1, D-R38-PI-PWSH-1
       omp: { shell: ["bash", "powershell"], read: ["read"] }, // ADR-0026: Pi tool names
       opencode: { shell: ["bash"], read: ["read"] }, // D-HF-OPENCODE-SHELL-1, D-R44-OC-READ-1
+      dsh: { shell: ["bash", "pwsh"], read: ["read"], grep: ["grep"], webfetch: ["web_fetch"], edit: ["edit", "write", "apply_patch"] }, // ADR-0028
     };
 
     const CLAUDE_EVENTS = { SessionStart: "SessionStart", UserPromptSubmit: "UserPromptSubmit", PreToolUse: "PreToolUse", PostToolUse: "PostToolUse" };
@@ -90,9 +93,10 @@ describe("ADR-0020 adapters", () => {
       omp: { SessionStart: "session_start", UserPromptSubmit: "input", PreToolUse: "tool_call", PostToolUse: "tool_result" },
       // Usage: OpenCode step-finish cost row (DEVIATIONS D-M5-arch-2).
       opencode: { SessionStart: "context", UserPromptSubmit: "prompt", PreToolUse: "execute.before", PostToolUse: "execute.after", PreCompact: "compaction", Usage: "step-finish" },
+      dsh: { SessionStart: "agent/created", UserPromptSubmit: "agent/inbox/claimed", PreToolUse: "tools/pre-execute", PostToolUse: "tools/post-execute", PreCompact: "compaction/end" }, // ADR-0028
     };
 
-    const MODULES = { "claude-code": claudeCode, codex, gemini, qwen, "copilot-cli": copilotCli, vscode, kiro, zcode, pi, opencode };
+    const MODULES = { "claude-code": claudeCode, codex, gemini, qwen, "copilot-cli": copilotCli, vscode, kiro, zcode, pi, opencode, dsh };
 
     test("ADAPTERS has one row per AgentId, in AGENT_IDS order (impl/10 §1.2, §1.3)", () => {
       assert.deepEqual(ADAPTERS.map((r) => r.id), [...AGENT_IDS]);
@@ -127,7 +131,7 @@ describe("ADR-0020 adapters", () => {
       for (const [id, mod] of Object.entries(MODULES)) assert.equal(getAdapter(id).toolNamePrefix, mod.TOOL_NAME_PREFIX, id);
     });
 
-    test("all 11 adapters are wired to their own decode/encode (no not-built stub); omp uses the Pi pair", () => {
+    test("all 12 adapters are wired to their own decode/encode (no not-built stub); omp uses the Pi pair", () => {
       for (const [id, mod] of Object.entries({ ...MODULES, omp: { decode: pi.decodeOmp, encode: pi.encode } })) {
         const r = getAdapter(id);
         assert.equal(r.decode, mod.decode, id + " decode");
@@ -246,6 +250,41 @@ describe("ADR-0020 adapters", () => {
       assert.deepEqual(r.encode({ ...base, event: "PreToolUse" }, { kind: "replace", output: "o" }), { stdout: "", exitCode: 0 });
     });
 
+    test("dsh decodes its Cordis event payloads and native tool names (ADR-0028)", () => {
+      const r = getAdapter("dsh");
+      const pre = r.decode({ type: "tools/pre-execute", sessionId: "s", cwd: "/p", toolName: "bash", toolCallId: "c1", input: { command: "ls" } });
+      assert.deepEqual(pre, { event: "PreToolUse", agent: "dsh", sessionId: "s", cwd: "/p", tool: { name: "bash", canonicalName: "Bash", input: { command: "ls" }, callId: "c1" } });
+      assert.equal(r.decode({ type: "tools/pre-execute", sessionId: "s", cwd: "/p", toolName: "pwsh", input: {} }).tool.canonicalName, "Bash");
+      assert.equal(r.decode({ type: "tools/pre-execute", sessionId: "s", cwd: "/p", toolName: "read", input: {} }).tool.canonicalName, "Read");
+      assert.equal(r.decode({ type: "tools/pre-execute", sessionId: "s", cwd: "/p", toolName: "grep", input: {} }).tool.canonicalName, "Grep");
+      assert.equal(r.decode({ type: "tools/pre-execute", sessionId: "s", cwd: "/p", toolName: "web_fetch", input: {} }).tool.canonicalName, "WebFetch");
+      assert.equal(r.decode({ type: "tools/pre-execute", sessionId: "s", cwd: "/p", toolName: "edit", input: {} }).tool.canonicalName, "Edit");
+      assert.equal(r.decode({ type: "tools/pre-execute", sessionId: "s", cwd: "/p", toolName: "write", input: {} }).tool.canonicalName, "Write");
+      assert.equal(r.decode({ type: "tools/pre-execute", sessionId: "s", cwd: "/p", toolName: "skill", input: {} }).tool.canonicalName, "Skill");
+      assert.equal(r.decode({ type: "agent/created", sessionId: "s", cwd: "/p", source: "resume" }).source, "resume");
+      assert.equal(r.decode({ type: "agent/created", sessionId: "s", cwd: "/p", source: "other" }).source, "startup");
+      assert.equal(r.decode({ type: "agent/inbox/claimed", sessionId: "s", cwd: "/p", message: "hi" }).prompt, "hi");
+      assert.equal(r.decode({ type: "compaction/end", sessionId: "s", cwd: "/p" }).event, "PreCompact");
+      const post = r.decode({ type: "tools/post-execute", sessionId: "s", cwd: "/p", toolName: "bash", input: {}, content: "abc", isError: true });
+      assert.deepEqual(post.result, { isError: true, bytes: 3, text: "abc" });
+      assert.throws(() => r.decode({ type: "agent/unknown" }), /dsh: unknown hook event "agent\/unknown"/);
+      assert.throws(() => r.decode(null), /dsh: hook payload is not an object/);
+    });
+
+    test("dsh encode: hint on session/prompt, deny exits 2 on PreToolUse only, replace on PostToolUse only (ADR-0028)", () => {
+      const r = getAdapter("dsh");
+      const base = { agent: "dsh", sessionId: "s", cwd: "/p" };
+      assert.deepEqual(r.encode({ ...base, event: "PreToolUse" }, { kind: "allow" }), { stdout: "", exitCode: 0 });
+      assert.deepEqual(r.encode({ ...base, event: "SessionStart" }, { kind: "hint", text: "t", onceKey: "k" }), { stdout: "t", exitCode: 0 });
+      assert.deepEqual(r.encode({ ...base, event: "UserPromptSubmit" }, { kind: "hint", text: "t", onceKey: "k" }), { stdout: "t", exitCode: 0 });
+      assert.deepEqual(r.encode({ ...base, event: "PreToolUse" }, { kind: "hint", text: "t", onceKey: "k" }), { stdout: "", exitCode: 0 });
+      assert.deepEqual(r.encode({ ...base, event: "PreToolUse" }, { kind: "deny", reason: "why" }), { stdout: "why", exitCode: 2 });
+      assert.deepEqual(r.encode({ ...base, event: "PreToolUse" }, { kind: "deny", reason: "why", rewritten: "node run.mjs" }), { stdout: "node run.mjs\nwhy", exitCode: 2 });
+      assert.deepEqual(r.encode({ ...base, event: "UserPromptSubmit" }, { kind: "deny", reason: "why" }), { stdout: "", exitCode: 0 });
+      assert.deepEqual(r.encode({ ...base, event: "PostToolUse" }, { kind: "replace", output: "o" }), { stdout: "o", exitCode: 0 });
+      assert.deepEqual(r.encode({ ...base, event: "PreToolUse" }, { kind: "replace", output: "o" }), { stdout: "", exitCode: 0 });
+    });
+
     // D-FU-RM-KIRO-2: every native name a row's eventMap emits (the build writes these into hooks/<id>.json) must
     // decode to its canonical event, or the host fires a hook the entry drops ("unknown hook event").
     test("each spawn row decodes every native event name its eventMap emits", () => {
@@ -270,6 +309,7 @@ describe("ADR-0020 adapters", () => {
       pi: { kind: "in-process", path: "pi/index.js" },
       omp: { kind: "in-process", path: "omp/index.js" },
       opencode: { kind: "in-process", path: "opencode/plugin.js" },
+      dsh: { kind: "in-process", path: "dsh/index.js" },
     };
     const SKILL_CHANNEL = {
       "claude-code": { kind: "package", path: "skills" }, // D-R33-CC-SKILLS-1: shared with gemini and qwen
@@ -283,6 +323,7 @@ describe("ADR-0020 adapters", () => {
       pi: { kind: "package", path: "pi/skills" },
       omp: { kind: "package", path: "skills" }, // D-OMP-SKILLS-1
       opencode: { kind: "home-dir", path: ".config/opencode/skills" },
+      dsh: { kind: "package", path: "skills" }, // ADR-0028: runtime skills from the bare skill texts
     };
 
     test("every row has a hookChannel and a skillChannel with a non-empty path (ADR-0020, no exception rows)", () => {
@@ -341,6 +382,7 @@ describe("ADR-0020 adapters", () => {
         pi: ["in-process", "pi:ctx.cwd", "", "pi-flag", "none", "deny-reason"],
         omp: ["in-process", "pi:ctx.cwd", "", "pi-flag", "none", "deny-reason"],
         opencode: ["in-process", "spawn-cwd", "", "opencode-cache", "none", "deny-reason"],
+        dsh: ["in-process", "spawn-cwd", "", "pending-flag", "none", "deny-reason"],
       };
       for (const r of ADAPTERS) {
         assert.deepEqual(

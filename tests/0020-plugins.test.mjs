@@ -10,6 +10,7 @@ import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
 import piExtension from "../src/entries/pi.ts";
 import * as piEntry from "../src/entries/pi.ts";
+import * as dshEntry from "../src/entries/dsh.ts";
 import { resolveProject } from "../src/core/project/resolve.ts";
 import { closeDb, openDb } from "../src/core/store/db.ts";
 import { DatabaseSync } from "node:sqlite";
@@ -1747,5 +1748,188 @@ describe("ADR-0020 plugins", () => {
         assert.deepEqual(own.map((r) => [r.session_id, r.tool]), [["s-1457-inproc", "ctx_upgrade"]], "the call journals its own row");
       });
     }
+  });
+
+  describe("ADR-0028 DeepSeek Harness plugin", () => {
+    let root;
+    let repo;
+    let oldHome;
+
+    before(() => {
+      root = realpathSync(mkdtempSync(join(tmpdir(), "cm-dsh-")));
+      repo = join(root, "repo");
+      mkdirSync(repo);
+      execFileSync("git", ["init", "-q", repo]);
+      oldHome = process.env.HOME;
+      process.env.HOME = root; process.env.USERPROFILE = root;
+    });
+
+    after(() => {
+      process.env.HOME = oldHome;
+      rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    });
+
+    function fakeDsh() {
+      const tools = new Map();
+      const listeners = new Map();
+      const sections = [];
+      const skills = [];
+      const disposers = [];
+      const ctx = {
+        tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name); } },
+        systemPrompt: { section(section) { sections.push(section); return () => {}; } },
+        skills: { register(skill) { skills.push(skill); return () => {}; } },
+        inject(_services, callback) { callback(ctx); },
+        on(event, fn, options) {
+          const list = listeners.get(event) ?? [];
+          list.push({ fn, options });
+          listeners.set(event, list);
+        },
+        effect(callback) {
+          const dispose = callback();
+          if (typeof dispose === "function") disposers.push(dispose);
+        },
+      };
+      return { ctx, tools, listeners, sections, skills, disposers };
+    }
+
+    const session = (id, cwd = repo) => ({ session: { id, header: { cwd } } });
+    const listener = (f, event) => f.listeners.get(event)[0].fn;
+
+    test("exports the Cordis plugin shape and registers 9 ctx_* tools with DSH-subset schemas", () => {
+      assert.equal(dshEntry.name, "context-mode");
+      assert.deepEqual(dshEntry.inject, ["tools"]);
+      assert.equal(typeof dshEntry.apply, "function");
+      assert.equal(dshEntry.default.apply, dshEntry.apply);
+      const f = fakeDsh();
+      dshEntry.apply(f.ctx);
+      assert.equal(f.tools.size, 9);
+      for (const [name, tool] of f.tools) {
+        assert.ok(name.startsWith("ctx_"), name);
+        assert.equal(typeof tool.description, "string");
+        assert.equal(tool.parameters.type, "object", name);
+        assert.deepEqual(tool.output.schema, {
+          type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false,
+        });
+        assert.deepEqual(tool.output.render({}, { text: "ok" }), [{ type: "text", text: "ok" }]);
+        const walk = (node) => {
+          if (node === null || typeof node !== "object") return;
+          for (const key of Object.keys(node)) {
+            assert.ok(!["anyOf", "$schema", "minLength", "maxLength", "minimum", "maximum", "pattern", "format"].includes(key), `${name}: ${key}`);
+          }
+          for (const value of Object.values(node)) walk(value);
+        };
+        walk(tool.parameters);
+      }
+      for (const dispose of f.disposers) dispose();
+    });
+
+    test("toDshSchema drops unsupported keywords, simplifies nullable anyOf and keeps oneOf for real branches", () => {
+      assert.deepEqual(dshEntry.toDshSchema({
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          path: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }], description: "p" },
+          mode: { anyOf: [{ type: "string", enum: ["a"] }, { type: "string", enum: ["b"] }] },
+          either: { anyOf: [{ type: "string" }, { type: "number" }] },
+        },
+        required: ["path"],
+      }), {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          path: { type: "string", description: "p" },
+          mode: { type: "string", enum: ["a", "b"] },
+          either: { oneOf: [{ type: "string" }, { type: "number" }] },
+        },
+        required: ["path"],
+      });
+    });
+
+    test("registers the instructions section and the three runtime skills", () => {
+      const f = fakeDsh();
+      dshEntry.apply(f.ctx);
+      assert.equal(f.sections.length, 1);
+      assert.equal(f.sections[0].name, "context_mode");
+      assert.equal(f.sections[0].order, 5000);
+      assert.equal(f.sections[0].text, INSTRUCTIONS);
+      assert.equal(f.sections[0].interpolate, false);
+      assert.deepEqual(f.skills.map((s) => s.name).sort(), ["ctx-doctor", "ctx-stats", "ctx-upgrade"]);
+      for (const skill of f.skills) {
+        assert.equal(skill.source, "runtime");
+        assert.equal(skill.provider, "context-mode");
+        assert.deepEqual(skill.invocation, { modelInvocable: false, userInvocable: true });
+        assert.ok(skill.content.includes("ctx_"), skill.name);
+      }
+      for (const dispose of f.disposers) dispose();
+    });
+
+    test("hooks register globally and agent/created queues the resume hint for the first pre-step", async () => {
+      const f = fakeDsh();
+      dshEntry.apply(f.ctx);
+      for (const event of ["agent/created", "agent/pre-step", "tools/pre-execute", "tools/post-execute", "session/event"]) {
+        assert.equal(f.listeners.get(event)?.length, 1, event);
+        assert.equal(f.listeners.get(event)[0].options?.global, true, event);
+      }
+      await listener(f, "agent/created")({ agent: session("dsh-s1"), source: "startup" });
+      const decision = await listener(f, "agent/pre-step")({
+        agent: session("dsh-s1"),
+        messages: [{ id: "m1", role: "user", source: { kind: "user" }, content: [{ type: "text", text: "hello dsh" }] }],
+      }, async () => ({ kind: "enter", messages: [] }));
+      assert.equal(decision.kind, "enter");
+      assert.equal(decision.messages.length, 1);
+      assert.equal(decision.messages[0].source.kind, "plugin:context-mode");
+      assert.equal(decision.messages[0].source.form, "notice");
+      assert.ok(decision.messages[0].content[0].text.includes("ctx_resume"));
+      assert.ok(Object.isFrozen(decision.messages[0]));
+      for (const dispose of f.disposers) dispose();
+    });
+
+    test("tools/pre-execute denies web_fetch and lets a replace-row shell call run", async () => {
+      const f = fakeDsh();
+      dshEntry.apply(f.ctx);
+      const pre = listener(f, "tools/pre-execute");
+      let nextCalls = 0;
+      const next = async () => { nextCalls++; return { kind: "allow" }; };
+      const denied = await pre({ name: "web_fetch", arguments: { url: "https://example.com" }, callId: "c1", agent: session("dsh-s2") }, next);
+      assert.equal(denied.kind, "deny");
+      assert.ok(denied.reason.length > 0);
+      assert.equal(nextCalls, 0);
+      const allowed = await pre({ name: "bash", arguments: { command: "curl https://example.com" }, callId: "c2", agent: session("dsh-s2") }, next);
+      assert.deepEqual(allowed, { kind: "allow" });
+      assert.equal(nextCalls, 1);
+      for (const dispose of f.disposers) dispose();
+    });
+
+    test("tools/post-execute replaces a large shell result with the ctx_search pointer", async () => {
+      const f = fakeDsh();
+      dshEntry.apply(f.ctx);
+      const post = listener(f, "tools/post-execute");
+      const big = "line of output\n".repeat(2000);
+      const decision = await post(
+        { name: "bash", arguments: { command: "echo big" }, callId: "c3", agent: session("dsh-s3") },
+        { isError: false, content: [{ type: "text", text: big }] },
+        async () => ({ kind: "accept", content: [{ type: "text", text: big }] }),
+      );
+      assert.equal(decision.kind, "accept");
+      assert.ok(decision.content[0].text.length < big.length);
+      assert.ok(decision.content[0].text.includes("ctx_search"));
+      const small = await post(
+        { name: "bash", arguments: { command: "echo small" }, callId: "c4", agent: session("dsh-s3") },
+        { isError: false, content: [{ type: "text", text: "ok" }] },
+        async () => ({ kind: "accept", content: [{ type: "text", text: "ok" }] }),
+      );
+      assert.deepEqual(small, { kind: "accept", content: [{ type: "text", text: "ok" }] });
+      for (const dispose of f.disposers) dispose();
+    });
+
+    test("compaction/end is accepted and dispose closes the stores", async () => {
+      const f = fakeDsh();
+      dshEntry.apply(f.ctx);
+      const onEvent = listener(f, "session/event");
+      assert.doesNotThrow(() => onEvent({ id: "dsh-s4", header: { cwd: repo } }, { type: "compaction/end" }));
+      assert.doesNotThrow(() => onEvent({ id: "dsh-s4", header: { cwd: repo } }, { type: "compaction/end", data: { error: "boom" } }));
+      for (const dispose of f.disposers) await dispose();
+    });
   });
 });

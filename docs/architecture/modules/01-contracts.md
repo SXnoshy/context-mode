@@ -16,13 +16,13 @@ Write them in this order: `types.ts` needs `AgentId` from `agents.ts`; `errors.t
 Exports:
 
 ```ts
-export const AGENT_IDS = ["claude-code","codex","gemini","qwen","copilot-cli","vscode","kiro","zcode","pi","opencode","omp"] as const; // omp: ADR-0026
+export const AGENT_IDS = ["claude-code","codex","gemini","qwen","copilot-cli","vscode","kiro","zcode","pi","opencode","omp","dsh"] as const; // omp: ADR-0026; dsh: ADR-0028
 export type AgentId = typeof AGENT_IDS[number];
 ```
 
-Source: PRD-v2 §3 (agent table; ADR-0026 adds omp as the 11th), TECH-SPEC §2, 00-architecture §3.1. Order matches the PRD §3 table top to bottom. No other export. No function: this file is data only.
+Source: PRD-v2 §3 (agent table; ADR-0026 adds omp as the 11th, ADR-0028 adds dsh as the 12th), TECH-SPEC §2, 00-architecture §3.1. Order matches the PRD §3 table top to bottom. No other export. No function: this file is data only.
 
-E2E case: GP1 (install across all 11 adapters reads this exact list). ADR-0017 `covers`: `src/core/contracts/agents.ts`.
+E2E case: GP1 (install across all 12 adapters reads this exact list). ADR-0017 `covers`: `src/core/contracts/agents.ts`.
 
 ## 2. `src/core/contracts/types.ts`
 

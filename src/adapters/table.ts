@@ -14,6 +14,7 @@ import * as kiro from "./kiro.ts";
 import * as zcode from "./zcode.ts";
 import * as pi from "./pi.ts";
 import * as opencode from "./opencode.ts";
+import * as dsh from "./dsh.ts";
 
 const CLAUDE_EVENTS = { SessionStart: "SessionStart", UserPromptSubmit: "UserPromptSubmit", PreToolUse: "PreToolUse", PostToolUse: "PostToolUse" };
 const CLAUDE_TOOLS = { shell: ["Bash"], read: ["Read"], grep: ["Grep"], webfetch: ["WebFetch"], edit: ["Write", "Edit", "NotebookEdit"] };
@@ -123,6 +124,16 @@ export const ADAPTERS: readonly AdapterRow[] = Object.freeze([
     hookChannel: { kind: "in-process", path: "omp/index.js" }, skillChannel: { kind: "package", path: "skills" }, // D-OMP-SKILLS-1
     decode: pi.decodeOmp, encode: pi.encode, checkPermission: pi.checkPermission, // D-OMP-FIRE-1: agent omp in rows
   },
+  {
+    // DeepSeek Harness (DSH): a Cordis plugin loaded in-process from dsh/index.js. Tool names stay bare; the
+    // session cwd comes from agent.session.header.cwd and is passed as the payload cwd (spawn-cwd source).
+    id: "dsh", installMode: "in-process", projectSource: "spawn-cwd", toolNamePrefix: dsh.TOOL_NAME_PREFIX,
+    nativeTools: { shell: [...dsh.SHELL_TOOL_NAMES], read: [dsh.READ_TOOL_NAME], grep: [dsh.GREP_TOOL_NAME], webfetch: [dsh.WEBFETCH_TOOL_NAME], edit: [...dsh.EDIT_TOOL_NAMES] }, execReadOnlyHint: false,
+    eventMap: { SessionStart: "agent/created", UserPromptSubmit: "agent/inbox/claimed", PreToolUse: "tools/pre-execute", PostToolUse: "tools/post-execute", PreCompact: "compaction/end" },
+    compactDelivery: "pending-flag", compactSummary: "none", hookTimeoutMs: IN_PROCESS_TIMEOUT_MS, denyChannel: "deny-reason",
+    hookChannel: { kind: "in-process", path: "dsh/index.js" }, skillChannel: { kind: "package", path: "skills" },
+    decode: dsh.decode, encode: dsh.encode,
+  },
 ] satisfies Row[]);
 
 const BY_ID = new Map<AgentId, AdapterRow>(ADAPTERS.map((r) => [r.id, r]));
@@ -133,7 +144,7 @@ const BY_ID = new Map<AgentId, AdapterRow>(ADAPTERS.map((r) => [r.id, r]));
 // gemini: AfterTool decision deny + reason replaces the result (D-HA-GEMINI-REPLACE-1).
 // opencode: the plugin sets result.content (2.x) or output.output (1.19) in-process; both hosts read that object back
 // after the hook (D-R54-OC-REPLACE-1, #1347). Not in DUMP_REPLACE_ROWS: execute.before can deny a large cat first.
-const REPLACE_ROWS: ReadonlySet<AgentId> = new Set<AgentId>(["claude-code", "gemini", "copilot-cli", "pi", "opencode", "omp"]); // omp: the Pi tool_result rewrite (ADR-0026)
+const REPLACE_ROWS: ReadonlySet<AgentId> = new Set<AgentId>(["claude-code", "gemini", "copilot-cli", "pi", "opencode", "omp", "dsh"]); // omp: the Pi tool_result rewrite (ADR-0026); dsh: tools/post-execute content replace
 
 export function hasReplace(row: AdapterRow): boolean {
   return REPLACE_ROWS.has(row.id);
@@ -142,7 +153,7 @@ export function hasReplace(row: AdapterRow): boolean {
 // D-HA-GEMINI-DUMP-1: rows where a one-file shell dump over the cap runs and PostToolUse replaces it (D-M7-RR-1).
 // gemini is out: its BeforeTool deny stops the tool before it runs (gemini-cli docs/hooks/reference.md BeforeTool),
 // so a large `cat` is denied with the Read redirect, as on every other deny host.
-const DUMP_REPLACE_ROWS: ReadonlySet<AgentId> = new Set<AgentId>(["claude-code", "copilot-cli", "pi", "omp"]);
+const DUMP_REPLACE_ROWS: ReadonlySet<AgentId> = new Set<AgentId>(["claude-code", "copilot-cli", "pi", "omp", "dsh"]);
 
 export function dumpRunsThenReplaces(row: AdapterRow): boolean {
   return DUMP_REPLACE_ROWS.has(row.id) && hasReplace(row);
@@ -150,7 +161,7 @@ export function dumpRunsThenReplaces(row: AdapterRow): boolean {
 
 // DECISIONS-r11 (B): rows whose encode carries a UserPromptSubmit hint as additionalContext. Only these rows
 // get turn-boundary recall after a compaction; pi and opencode keep their one compact path (ADR-0001).
-const RECALL_ROWS: ReadonlySet<AgentId> = new Set<AgentId>(["claude-code", "codex", "gemini", "qwen", "copilot-cli", "vscode", "zcode", "kiro"]); // D-R33-KIRO-RECALL-1
+const RECALL_ROWS: ReadonlySet<AgentId> = new Set<AgentId>(["claude-code", "codex", "gemini", "qwen", "copilot-cli", "vscode", "zcode", "kiro", "dsh"]); // D-R33-KIRO-RECALL-1; dsh delivers the hint as a notice at agent/pre-step
 
 export function hasRecall(row: AdapterRow): boolean {
   return RECALL_ROWS.has(row.id);

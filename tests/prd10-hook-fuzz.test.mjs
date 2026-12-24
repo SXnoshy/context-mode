@@ -102,10 +102,11 @@ describe("PRD-v2 section 10: seeded hook fuzz on every host", () => {
     kiro: { keys: [SNAKE], events: ["SessionStart", "agentSpawn", "UserPromptSubmit", "PromptSubmit", "userPromptSubmit", "PreToolUse", "preToolUse", "PostToolUse", "postToolUse"] },
     pi: { keys: [{ event: "type", session: "sessionId", tool: "toolName", input: "input", result: "content", prompt: "message", cwd: "cwd" }], events: ["session_start", "session_compact", "input", "tool_call", "tool_result"] },
     opencode: { keys: [{ event: "type", session: "sessionID", tool: "tool", input: "args", result: "output", prompt: "message", cwd: "directory" }], events: ["context", "prompt", "execute.before", "execute.after", "compaction", "step-finish"] },
+    dsh: { keys: [{ event: "type", session: "sessionId", tool: "toolName", input: "input", result: "content", prompt: "message", cwd: "cwd" }], events: ["agent/created", "agent/inbox/claimed", "tools/pre-execute", "tools/post-execute", "compaction/end"] },
   };
   SPEC.omp = SPEC.pi; // ADR-0026 (D-OMP-ROW-1): OMP sends the Pi wire
-  const PLAIN = new Set(["kiro", "pi", "opencode", "omp"]); // plain text hosts: deny by exit code 2 and text
-  const PRE_TOOL = new Set(["PreToolUse", "preToolUse", "BeforeTool", "tool_call", "execute.before"]);
+  const PLAIN = new Set(["kiro", "pi", "opencode", "omp", "dsh"]); // plain text hosts: deny by exit code 2 and text
+  const PRE_TOOL = new Set(["PreToolUse", "preToolUse", "BeforeTool", "tool_call", "execute.before", "tools/pre-execute"]);
 
   // Own ctx_* tool names on the wire of each host (what the host sends for this server's tools).
   function ownWire(host, tool) {
@@ -262,7 +263,7 @@ describe("PRD-v2 section 10: seeded hook fuzz on every host", () => {
     const spec = SPEC[host];
     const keys = pick(r, spec.keys);
     const pre = spec.events.filter((e) => PRE_TOOL.has(e));
-    const start = spec.events.filter((e) => e === "SessionStart" || e === "sessionStart" || e === "context" || e === "session_start" || e === "agentSpawn");
+    const start = spec.events.filter((e) => e === "SessionStart" || e === "sessionStart" || e === "context" || e === "session_start" || e === "agentSpawn" || e === "agent/created");
     const p = { [keys.session]: "s1", [keys.cwd]: repoDir };
     if (start.length && chance(r, 0.3)) {
       p[keys.event] = pick(r, start);

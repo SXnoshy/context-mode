@@ -9,6 +9,7 @@ import { getAdapter } from "../../adapters/table.ts";
 import {
   D5_LAST_HOOK_ERROR, D5_PAST_HOOK_ERROR, DOCTOR_CHECK_ORDER, DOCTOR_DOCS_LABEL, DOCTOR_DOCS_LINK, DOCTOR_LABEL, OWNER_PID_EXT, OWNERS_DIR_NAME,
   NATIVE_INSTALL, OMP_LIST_COMMAND, PI_LIST_COMMAND, PROJECTS_DIR_NAME, REPORT_ENV_ENUMS, BUNDLE_SHA, DOCTOR_GIT_TIMEOUT_MS, REPORT_CAP, REPORT_SOURCE_LABEL,
+  DSH_LIST_COMMAND,
 } from "../contracts/constants.ts";
 import { CtxError } from "../contracts/errors.ts";
 import type {
@@ -28,7 +29,7 @@ import type { UnsupportedHost } from "../contracts/constants.ts";
 import type { AgentId } from "../contracts/agents.ts";
 import { UNSUPPORTED_HOST_LINE } from "../ops/unsupported-host.ts";
 import { environmentLine, runtimeInfo, writeIssueReport } from "../ops/doctor-issue.ts";
-import { claudeDirOf, hostUpdateCommand, codexDirOf, codexRunDirOf, homeDirOf, copilotDirOf, geminiDirOf, kiroDirOf, opencodeCacheDirOf, opencodeDirOf, piAgentDirOf, requireHomeDir, resolveConfigDir } from "../project/config-dir.ts";
+import { claudeDirOf, hostUpdateCommand, codexDirOf, codexRunDirOf, homeDirOf, copilotDirOf, dshInstallCommand, dshProfileOf, geminiDirOf, kiroDirOf, opencodeCacheDirOf, opencodeDirOf, piAgentDirOf, requireHomeDir, resolveConfigDir } from "../project/config-dir.ts";
 import { indexText } from "../index/text.ts";
 import { buildChildEnv } from "../sandbox/env.ts";
 import { skippedRuleFiles } from "../policy/user-deny.ts";
@@ -224,6 +225,7 @@ export async function doctorReply(ctx: ToolContext, host: DoctorHost): Promise<T
   // D-R38-PI-CMD-1 (#1312): Pi installs through `pi install` and has no global context-mode CLI; name Pi's own commands.
   const command = adapter.id === "pi" ? (failed ? NATIVE_INSTALL.pi[0] : PI_LIST_COMMAND)
     : adapter.id === "omp" ? ompCommand(rows, failed) // D-OMP-DOCTOR-1: OMP's own verbs, no context-mode CLI
+    : adapter.id === "dsh" ? dshCommand(rows, failed, host.env)
     : `context-mode ${failed ? "setup" : "doctor"} --agents ${adapter.id}`;
   const input = { agent: adapter.id, rows, env: reportEnv(host.env), command };
   const envLine = environmentLine(ctx, adapter, host.env, bundleVersion(host.bundleDir), await runtime);
@@ -267,6 +269,14 @@ function ompCommand(rows: DoctorRow[], failed: boolean): string {
   if (!failed) return OMP_LIST_COMMAND;
   const d3 = rows.find((r) => r.id === "D3" && r.status === "FAIL");
   return d3?.fixCommand ?? NATIVE_INSTALL.omp[0];
+}
+
+/** The closing command on DSH: a failed D3 names its DSH install verb; any other FAIL gets the install command;
+ *  all clear gets `dsh plugin --profile <profile> list`. */
+function dshCommand(rows: DoctorRow[], failed: boolean, env: NodeJS.ProcessEnv): string {
+  if (!failed) return DSH_LIST_COMMAND(dshProfileOf(env));
+  const d3 = rows.find((r) => r.id === "D3" && r.status === "FAIL");
+  return d3?.fixCommand ?? dshInstallCommand(env);
 }
 
 async function handler(_input: CtxDoctorInput, ctx: ToolContext): Promise<ToolReply> {

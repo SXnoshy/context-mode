@@ -1410,7 +1410,7 @@ describe("ADR-0015 repo: README agent lines", () => {
 
   test("readme-agents: every host row says it has hooks, from its hookChannel in table.ts", () => {
     const rows = agentRows();
-    assert.equal(rows.length, 11); // omp is the 11th (ADR-0026 M8, D-OMP-DOCS-1)
+    assert.equal(rows.length, 12); // omp is the 11th (ADR-0026 M8, D-OMP-DOCS-1); dsh is the 12th (ADR-0028)
     for (const r of rows) {
       const a = ADAPTERS.find((x) => x.id === r.id);
       assert.ok(a.hookChannel, `${r.id} has a hookChannel`);
@@ -1423,7 +1423,7 @@ describe("ADR-0015 repo: README agent lines", () => {
 
   test("readme-agents: D-README-INPROC-WORDS-1 user text says plugin inside the agent, never in-process", () => {
     const rows = Object.fromEntries(agentRows().map((r) => [r.id, r]));
-    for (const id of ["pi", "opencode"]) {
+    for (const id of ["pi", "opencode", "dsh"]) {
       assert.ok(rows[id].hooks.includes("the plugin's own event handlers"), `${id} hooks cell: ${rows[id].hooks}`);
     }
     assert.equal(rows.pi.mcp, "ctx tools built into the plugin");
@@ -1433,7 +1433,7 @@ describe("ADR-0015 repo: README agent lines", () => {
       assert.ok(!/in[- ]process/i.test(text), `${rel} still says in-process / in process`);
     }
     assert.ok(README.includes("Hooks reach each agent in one of three ways"), "the README sentence stays");
-    assert.ok(README.includes("plugin inside the agent (OpenCode, Pi, OMP)"), "the README sentence names the plugin inside the agent");
+    assert.ok(README.includes("plugin inside the agent (OpenCode, Pi, OMP, DeepSeek Harness)"), "the README sentence names the plugin inside the agent");
   });
 
   test("readme-agents: each install block ends with one generated line: Hooks ✓ · MCP ✓ · Skills ✓ with the host detail in plain words; the agent table is gone (D-README-AGENT-LINES-1, D-README-DWELL-1)", () => {
@@ -1466,6 +1466,7 @@ describe("ADR-0015 repo: README agent lines", () => {
     assert.ok(by.pi.includes("pi install"), by.pi);
     for (const id of ["copilot-cli", "kiro", "vscode"]) assert.ok(by[id].includes("context-mode setup"), by[id]);
     assert.ok(by.zcode.includes("zcode plugins install"), by.zcode);
+    assert.ok(by.dsh.includes("dsh plugin --profile web add context-mode"), by.dsh);
   });
 
   test("readme-agents: the install cell holds every command of the page's native fence, joined by <br> (D-README-INSTALL-CELL-1)", () => {
@@ -2886,6 +2887,14 @@ describe("ADR-0014 issue intake: score, one comment, issue state stays with main
     assert.ok(readRepo(".github/ISSUE_TEMPLATE/feature.yml").includes("\n        - omp\n"), "feature.yml agent dropdown has omp");
   });
 
+  // ADR-0028: a DeepSeek Harness report gets the agent item on its own, and the feature form lists dsh.
+  test("intake: a DeepSeek Harness version line counts as the agent item; the feature form lists dsh (ADR-0028)", async () => {
+    const { score, AGENT_IDS } = await intake();
+    assert.ok(score("## Steps\n\n1. dsh plugin --profile web add context-mode\n2. run dsh\n\nDeepSeek Harness 0.3.0-rc.3 on macOS").have.agent, "DeepSeek Harness 0.3.0-rc.3 is the agent version");
+    assert.ok(AGENT_IDS.includes("dsh"), "AGENT_IDS has dsh");
+    assert.ok(readRepo(".github/ISSUE_TEMPLATE/feature.yml").includes("\n        - dsh\n"), "feature.yml agent dropdown has dsh");
+  });
+
   test("version, agent, Node and steps read from free text by substring and digit walk", async () => {
     const { score, versionAfter, isPlaceholder } = await intake();
     assert.ok(versionAfter("context-mode version: 2.0.0", "context-mode"));
@@ -3147,6 +3156,10 @@ describe("ADR-0014 issue flow: fixed-on-main label on push, close on release (D-
     assert.equal(agentOf({ title: "OMP: hook does not fire", body: "" }), "omp");
     assert.equal(agentOf({ title: "[oh-my-pi] doctor fails", body: "" }), "omp");
     assert.equal(agentOf({ title: "x", body: "### Agent\n\nomp\n\n### Problem\n\ny" }), "omp");
+    // ADR-0028: DSH is the 12th agent; its issues get the DSH update command.
+    assert.equal(agentOf({ title: "DSH: hook does not fire", body: "" }), "dsh");
+    assert.equal(agentOf({ title: "[deepseek-harness] doctor fails", body: "" }), "dsh");
+    assert.equal(agentOf({ title: "x", body: "### Agent\n\ndsh\n\n### Problem\n\ny" }), "dsh");
     assert.equal(agentOf({ title: "OpenCode plugin does not load", body: "" }), "opencode");
     assert.equal(agentOf({ title: "x", body: "### Agent\n\ngemini\n\n### Problem\n\ny" }), "gemini");
     assert.equal(agentOf({ title: "ctx_search misses a file", body: "### Agent config\n\n_No response_" }), null);

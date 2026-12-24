@@ -40,6 +40,9 @@ export const CLIENT_NAME_TO_PLATFORM: Record<string, PlatformId> = {
   // adapter (~/.omp/, PI_CODING_AGENT_DIR). Legacy "Pi CLI" /
   // "Pi Coding Agent" entries above still resolve to the pi adapter.
   "omp-coding-agent": "omp",
+  // DeepSeek Harness (DSH) native plugin runs in-process; this row is for detection/display only.
+  "dsh": "dsh",
+  "deepseek-harness": "dsh",
   "Zed": "zed",
   "zed": "zed",
   "qwen-code": "qwen-code",

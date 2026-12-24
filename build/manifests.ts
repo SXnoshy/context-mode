@@ -147,6 +147,7 @@ const HOOK_SHAPES: Readonly<Record<AgentId, ((row: AdapterRow) => JsonObject) | 
   pi: null,
   opencode: null,
   omp: null, // ADR-0026: in-process like pi
+  dsh: null, // in-process Cordis plugin
 };
 
 // D-FU-RM-GEMINI-1: Gemini reads only hooks/hooks.json; every other host reads hooks/<id>.json.
@@ -273,6 +274,7 @@ const OUT_PACKAGE_JSON = "package.json";
 const PI_EXTENSION = "./pi/index.js";
 const PI_SKILLS = "./pi/skills"; // D-HQ-SKILLS-1: pi's own rendered copy
 const OMP_EXTENSION = "./omp/index.js"; // ADR-0026 D-OMP-MANIFEST-1: OMP reads its own "omp" key first; skills come from root skills/
+const DSH_PATCH = "./cordis.patch.yml"; // DSH bundle patch: inserts the in-process row (name: ./dsh/index.js)
 const OPENCODE_MAIN = "./opencode/plugin.js"; // ADR-0023 (D-NI-OPENCODE-1): OpenCode imports the plugin by package name
 // D-OC2-SETUP-1: the OpenCode 2 loader resolves a package plugin through exports["./server"] (main alone finds no entry).
 const OPENCODE_EXPORTS = { ".": OPENCODE_MAIN, "./server": OPENCODE_MAIN };
@@ -282,22 +284,23 @@ const NODE_ENGINE = ">=" + NODE_MIN; // D1, the runtime check constant (D-PKG-ME
 // D1 "files = the release tree": every top-level name build.mjs writes, except package.json (npm always packs it).
 // build.mjs assertOutTree fails the build when the real tree and this list differ.
 export const OUT_FILES: readonly string[] = [
-  ".claude-plugin", CODEX_PLUGIN_DIR, ".github", OMP_PLUGIN_DIR, ZCODE_PLUGIN_DIR, CLI_BUNDLE, "codex", "copilot", "fixtures", "gemini-extension.json", HOOK_BUNDLE, HOOKS_DIR, "omp", "opencode", "pi",
+  ".claude-plugin", CODEX_PLUGIN_DIR, ".github", OMP_PLUGIN_DIR, ZCODE_PLUGIN_DIR, CLI_BUNDLE, "codex", "copilot", "cordis.patch.yml", "dsh", "fixtures", "gemini-extension.json", HOOK_BUNDLE, HOOKS_DIR, "omp", "opencode", "pi",
   "qwen-extension.json", "run.mjs", "search.mjs", SERVER_BUNDLE, "skills", RELEASE_SUMS_FILE, "README.md", "LICENSE", // D-NPM-README-1
 ].slice().sort();
 // D-RN-REPO-1: npm provenance rejects a publish (E422) unless repository.url names the source repo. This is the
 // `npm pkg fix` form, so check-npm-tarball.mjs's "npm pkg fix is a no-op" gate still holds.
 const REPOSITORY = { type: "git", url: "git+https://github.com/mksglu/context-mode.git" };
-const OUT_PACKAGE_KEYS: readonly string[] = ["bin", "bugs", "description", "engines", "exports", "files", "homepage", "keywords", "license", "main", "name", "omp", "pi", "repository", "type", "version"];
+const OUT_PACKAGE_KEYS: readonly string[] = ["bin", "bugs", "description", "dsh", "engines", "exports", "files", "homepage", "keywords", "license", "main", "name", "omp", "pi", "repository", "type", "version"];
 const PI_KEYS: readonly string[] = ["extensions", "skills"];
 const OMP_KEYS: readonly string[] = ["extensions"];
+const DSH_KEYS: readonly string[] = ["bundle"];
 
 export function npmPackageJson(version: string, name: string = NPM_MAIN): JsonObject {
   const meta = devMeta();
   return {
     name, version, type: "module", bin: { [SERVER_KEY]: CLI_BUNDLE }, engines: { node: NODE_ENGINE },
     files: [...OUT_FILES], main: OPENCODE_MAIN, exports: OPENCODE_EXPORTS, pi: { extensions: [PI_EXTENSION], skills: [PI_SKILLS] },
-    omp: { extensions: [OMP_EXTENSION] }, description: meta.description, keywords: [...meta.keywords], license: meta.license, homepage: meta.homepage, bugs: meta.bugs, repository: meta.repository,
+    omp: { extensions: [OMP_EXTENSION] }, dsh: { bundle: { patch: DSH_PATCH } }, description: meta.description, keywords: [...meta.keywords], license: meta.license, homepage: meta.homepage, bugs: meta.bugs, repository: meta.repository,
   };
 }
 
@@ -334,6 +337,13 @@ export function assertOutPackageJson(pkg: unknown, name: string = NPM_MAIN): voi
   const ompObj = omp as Record<string, unknown>;
   if (Object.keys(ompObj).sort().join(",") !== OMP_KEYS.join(",")) throw new Error("package.json: omp keys must be " + OMP_KEYS.join(","));
   if (JSON.stringify(ompObj.extensions) !== JSON.stringify([OMP_EXTENSION])) throw new Error("package.json: omp.extensions must be [" + OMP_EXTENSION + "]");
+  const dsh = obj.dsh;
+  if (dsh === null || typeof dsh !== "object" || Array.isArray(dsh)) throw new Error("package.json: dsh must be an object");
+  const dshObj = dsh as Record<string, unknown>;
+  if (Object.keys(dshObj).sort().join(",") !== DSH_KEYS.join(",")) throw new Error("package.json: dsh keys must be " + DSH_KEYS.join(","));
+  const dshBundle = dshObj.bundle;
+  if (dshBundle === null || typeof dshBundle !== "object" || Array.isArray(dshBundle)) throw new Error("package.json: dsh.bundle must be an object");
+  if (JSON.stringify(dshBundle) !== JSON.stringify({ patch: DSH_PATCH })) throw new Error("package.json: dsh.bundle.patch must be " + DSH_PATCH);
 }
 
 // impl/13 §3.1 step 3: alphabetical keys inside every object, array order kept.

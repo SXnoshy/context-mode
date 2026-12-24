@@ -120,11 +120,11 @@ const ALLOWED_DIRS = [
   MAIN_TREE_PLUGIN_DIR,
 ];
 const ALLOWED_FILES = [
-  // The 11 adapter files (impl/00 §1).
+  // The 12 adapter files (impl/00 §1, ADR-0028).
   "src/adapters/table.ts",
   "src/adapters/claude-code.ts", "src/adapters/codex.ts", "src/adapters/gemini.ts", "src/adapters/qwen.ts",
   "src/adapters/copilot-cli.ts", "src/adapters/vscode.ts", "src/adapters/kiro.ts", "src/adapters/zcode.ts",
-  "src/adapters/pi.ts", "src/adapters/opencode.ts",
+  "src/adapters/pi.ts", "src/adapters/opencode.ts", "src/adapters/dsh.ts",
   // The 3 command skills and the release skill (GS5).
   ...ALLOWED_SKILL_FILES,
   ".claude/settings.json",
@@ -136,6 +136,7 @@ const ALLOWED_FILES = [
   // Root files.
   "README.md", "CONTRIBUTING.md", "LICENSE", "stats.json",
   "install.md", // D-INSTALL-GUARD-1: the agent install file. Not an instruction file (no agent loads it), so GS5 holds.
+  "cordis.patch.yml", // ADR-0028: the DSH bundle patch at the package root (package.json dsh.bundle.patch).
   "package.json", "tsconfig.json", ".gitignore", ".gitattributes",
   ...MAIN_TREE_FILES,
 ];

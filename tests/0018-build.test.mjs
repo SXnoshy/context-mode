@@ -489,7 +489,7 @@ describe("ADR-0018 build: manifests", () => {
   // name, version, bin, type, engines, files and pi (Pi reads "pi".extensions from the package dir); no dependencies,
   // no scripts, no private.
   const D1_FILES = [
-    ".claude-plugin", ".codex-plugin", ".github", ".omp-plugin", ".zcode-plugin", "LICENSE", "README.md", "SHA256SUMS", "cli.mjs", "codex", "copilot", "fixtures", "gemini-extension.json", "hook.mjs", "hooks",
+    ".claude-plugin", ".codex-plugin", ".github", ".omp-plugin", ".zcode-plugin", "LICENSE", "README.md", "SHA256SUMS", "cli.mjs", "codex", "copilot", "cordis.patch.yml", "dsh", "fixtures", "gemini-extension.json", "hook.mjs", "hooks",
     "omp", "opencode", "pi", "qwen-extension.json", "run.mjs", "search.mjs", "server.mjs", "skills",
   ];
   test("package.json is the D1 npm shape: name, version, bin, type, engines, files, pi (extensions, skills)", (t) => {
@@ -504,6 +504,7 @@ describe("ADR-0018 build: manifests", () => {
       main: "./opencode/plugin.js", // ADR-0023 D-NI-OPENCODE-1
       name: "context-mode",
       omp: { extensions: ["./omp/index.js"] }, // ADR-0026 D-OMP-MANIFEST-1: OMP reads its own key; pi key unchanged
+      dsh: { bundle: { patch: "./cordis.patch.yml" } }, // ADR-0028: DSH loads the bundle patch
       pi: { extensions: ["./pi/index.js"], skills: ["./pi/skills"] },
       repository: { type: "git", url: "git+https://github.com/mksglu/context-mode.git" },
       type: "module",
@@ -518,6 +519,7 @@ describe("ADR-0018 build: manifests", () => {
       name: "context-mode", version: "2.0.0", type: "module", bin: { "context-mode": "cli.mjs" }, engines: { node: ">=24.15.0" },
       files: D1_FILES, main: "./opencode/plugin.js", exports: { ".": "./opencode/plugin.js", "./server": "./opencode/plugin.js" }, pi: { extensions: ["./pi/index.js"], skills: ["./pi/skills"] },
       omp: { extensions: ["./omp/index.js"] },
+      dsh: { bundle: { patch: "./cordis.patch.yml" } },
       repository: { type: "git", url: "git+https://github.com/mksglu/context-mode.git" },
     };
     assert.doesNotThrow(() => assertOutPackageJson(ok));
@@ -532,6 +534,8 @@ describe("ADR-0018 build: manifests", () => {
     assert.throws(() => assertOutPackageJson({ ...ok, pi: { extensions: ["./pi/index.js"], skills: ["./pi/skills"], prompts: [] } }), /pi/);
     assert.throws(() => assertOutPackageJson({ ...ok, omp: { extensions: ["./pi/index.js"] } }), /omp/); // D-OMP-MANIFEST-1
     assert.throws(() => assertOutPackageJson({ ...ok, omp: { extensions: ["./omp/index.js"], skills: ["./skills"] } }), /omp/);
+    assert.throws(() => assertOutPackageJson({ ...ok, dsh: { bundle: { patch: "./dsh/index.js" } } }), /dsh/); // ADR-0028
+    assert.throws(() => assertOutPackageJson({ ...ok, dsh: { bundle: { patch: "./cordis.patch.yml" }, extra: 1 } }), /dsh/);
     // D-RN-REPO-1: npm provenance (E422) needs repository.url to name the source repo; npm pkg fix form, so it stays a no-op.
     assert.throws(() => assertOutPackageJson({ ...ok, repository: { type: "git", url: "" } }), /repository/);
     assert.throws(() => assertOutPackageJson({ ...ok, repository: { type: "git", url: "https://github.com/mksglu/context-mode" } }), /repository/);
@@ -539,7 +543,7 @@ describe("ADR-0018 build: manifests", () => {
       assert.throws(() => assertOutPackageJson({ ...ok, [key]: "x" }), new RegExp(key));
     }
     assert.throws(() => assertOutPackageJson({ ...ok, main: "./server.mjs" }), /main/); // ADR-0023 D-NI-OPENCODE-1
-    for (const key of ["pi", "omp", "bin", "engines", "files", "repository"]) {
+    for (const key of ["pi", "omp", "dsh", "bin", "engines", "files", "repository"]) {
       const { [key]: _drop, ...missing } = ok;
       assert.throws(() => assertOutPackageJson(missing), new RegExp(key));
     }
@@ -558,7 +562,7 @@ describe("ADR-0018 build: package metadata and dependency use", () => {
   const pkg = readJson("package.json");
 
   // Host keyword per adapter id (the name users search for).
-  const HOST_KEYWORD = { gemini: "gemini-cli", qwen: "qwen-code" };
+  const HOST_KEYWORD = { gemini: ["gemini-cli"], qwen: ["qwen-code"], dsh: ["dsh", "deepseek-harness"] };
   const GENERIC_KEYWORDS = ["mcp", "context-window", "sandbox", "fts5", "pi-package"]; // pi-package: Pi package gallery tag
   const RELEASE_VERSION = "2.0.0-next.8";
 
@@ -593,7 +597,7 @@ describe("ADR-0018 build: package metadata and dependency use", () => {
   });
 
   test("package-meta: keywords are the supported hosts plus the generic four, nothing else", () => {
-    const hosts = ADAPTERS.map((r) => HOST_KEYWORD[r.id] ?? r.id);
+    const hosts = ADAPTERS.flatMap((r) => HOST_KEYWORD[r.id] ?? [r.id]);
     assert.deepEqual([...pkg.keywords].sort(), [...hosts, ...GENERIC_KEYWORDS].sort());
   });
 
@@ -764,6 +768,7 @@ describe("ADR-0019 build: host skills", () => {
     pi: "ctx_stats",
     opencode: "ctx_stats",
     omp: SHARED_STATS, // D-OMP-SKILLS-1: <plugin>/skills, bare ctx_stats
+    dsh: SHARED_STATS, // ADR-0028: runtime skills from the bare skill texts
   };
 
   test("[D-N5-SKILL-1] the built package's ctx-stats skill names each host's real tool once, never a doubled prefix", () => {
@@ -906,6 +911,7 @@ describe("ADR-0019 build: npm package", () => {
       main: "./opencode/plugin.js", // ADR-0023 D-NI-OPENCODE-1: OpenCode imports the plugin by package name
       name: "context-mode",
       omp: { extensions: ["./omp/index.js"] }, // ADR-0026 D-OMP-MANIFEST-1
+      dsh: { bundle: { patch: "./cordis.patch.yml" } }, // ADR-0028
       pi: { extensions: ["./pi/index.js"], skills: ["./pi/skills"] },
       repository: { type: "git", url: "git+https://github.com/mksglu/context-mode.git" }, // D-RN-REPO-1
       type: "module",

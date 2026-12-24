@@ -159,7 +159,7 @@ export function checkSimplePages(pages) {
 }
 
 /** Hosts whose own native command installs context-mode (ADR-0023). Other hosts open with the npm fallback. */
-export const NATIVE_HOSTS = Object.freeze(["claude-code", "codex", "gemini", "qwen", "zcode", "pi", "opencode", "omp"]); // omp: ADR-0026 M8 (D-OMP-DOCS-1)
+export const NATIVE_HOSTS = Object.freeze(["claude-code", "codex", "gemini", "qwen", "zcode", "pi", "opencode", "omp", "dsh"]); // omp: ADR-0026 M8 (D-OMP-DOCS-1); dsh: ADR-0028
 export const CHECK_LINE = "Check: `context-mode doctor`";
 const UPDATE_WORDS = ["update", "upgrade", "--force"];
 

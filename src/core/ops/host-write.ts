@@ -34,6 +34,7 @@ export function hostConfigPath(agent: AgentId, home: string, env: NodeJS.Process
     case "gemini": return join(geminiDirOf(env, home), SETTINGS_FILE); // D-R38-GEMINI-HOME-1
     case "copilot-cli": return null;
     case "omp": return null; // ADR-0026 decision 8 (D-OMP-UPGRADE-1): OMP loads the plugin from its own store; no MCP entry, nothing under ~/.pi
+    case "dsh": return null; // DSH loads the bundle from its profile; no MCP entry to regenerate
     default: return join(home, ...AGENT_HOME_DIR[agent], SETTINGS_FILE);
   }
 }

@@ -7,7 +7,7 @@ import path from "node:path";
 import { ADAPTERS, getAdapter } from "../adapters/table.ts";
 import { AGENT_HOME_DIR, CLAUDE_MARKETPLACES_KEY, KNOWN_MARKETPLACES_FILE, SETTINGS_FILE, PLUGIN_MARKETPLACE_NAME, HOST_NODE_COMMAND, HOST_PLUGINS_DIR_NAME, INSTALLED_PLUGINS_FILE, MCP_ENV_FIELD, OPENCODE_BASE_CONFIG_FILE, OWN_MCP_ENTRY, SERVER_KEY, SETUP_BACKUP_DIR_NAME, TOOL_ORDER } from "../core/contracts/constants.ts";
 import type { AgentId, AdapterRow, HostConfigFormat } from "../core/contracts/types.ts";
-import { claudeDirOf, claudeProfileEnv, copilotDirOf, geminiDirOf, kiroDirOf, opencodeCacheDirOf, opencodeDirOf, ownMcpFileOf } from "../core/project/config-dir.ts";
+import { claudeDirOf, claudeProfileEnv, copilotDirOf, dshProfileOf, geminiDirOf, kiroDirOf, opencodeCacheDirOf, opencodeDirOf, ownMcpFileOf } from "../core/project/config-dir.ts";
 import { opencodeConfigFile, ownMcpValue } from "../core/ops/host-config.ts";
 import { ompImportFiles } from "../core/ops/omp-import.ts";
 import { HOOK_SHAPES, type JsonObject } from "./hook-shapes.ts";
@@ -259,6 +259,12 @@ function cliFor(ctx: SetupContext, id: AgentId): CliPlan | undefined {
     case "pi": return { bin: "pi", install: [["install", ctx.pkgDir]], remove: [["remove", ctx.pkgDir]] };
     // ADR-0026 decision 4: OMP installs from its own plugin store by name (T23, T24).
     case "omp": return { bin: "omp", install: [["plugin", "install", SERVER_KEY]], remove: [["plugin", "uninstall", SERVER_KEY]] };
+    // DSH installs a bundle into a profile: `dsh plugin --profile <profile> add <package>` forwards to pnpm and
+    // reconciles dsh.profile.bundles from the package's dsh.bundle.patch.
+    case "dsh": {
+      const profile = dshProfileOf(ctx.env);
+      return { bin: "dsh", install: [["plugin", "--profile", profile, "add", ctx.pkgDir]], remove: [["plugin", "--profile", profile, "remove", SERVER_KEY]] };
+    }
     default: return undefined;
   }
 }
@@ -310,6 +316,11 @@ const LIST: Partial<Record<AgentId, NonNullable<CheckRow["listCommand"]>>> = {
   // D-HF-OPENCODE-LIST-1: --pure skips external plugins, so a fresh HOME does not wait on the @opencode-ai/plugin install.
   opencode: { bin: "opencode", args: ["mcp", "list", "--pure"] },
 };
+
+function listFor(ctx: SetupContext, id: AgentId): CheckRow["listCommand"] {
+  if (id === "dsh") return { bin: "dsh", args: ["plugin", "--profile", dshProfileOf(ctx.env), "list"] };
+  return LIST[id];
+}
 
 function hookFilesFor(ctx: SetupContext, id: AgentId): HookFile[] {
   const home = ctx.home;
@@ -387,7 +398,7 @@ export function buildRegistry(ctx: SetupContext): CheckRow[] {
     ];
     const out: CheckRow = {
       id, installMode: row.installMode, serverCommand: serverCmd(ctx, id), config, cli: cliFor(ctx, id),
-      listCommand: LIST[id], hookFiles, hookInstall, skillInstall, hookRunCommand: runCommand,
+      listCommand: listFor(ctx, id), hookFiles, hookInstall, skillInstall, hookRunCommand: runCommand,
       allowedWrites: [...new Set(writes.map((f) => path.resolve(f)))],
       goldenPayload: golden(row, ctx.home),
     };

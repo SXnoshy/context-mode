@@ -3,7 +3,7 @@
 // D-CI-PERF-3: node:fs through getBuiltinModule; a static ESM import of node:fs also loads fs/promises, readline and streams.
 const { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } = process.getBuiltinModule("node:fs") as typeof import("node:fs");
 import { basename, dirname, isAbsolute, join, posix, resolve, win32 } from "node:path";
-import { AGENT_HOME_DIR, UPGRADE_HOST_COMMAND, NPM_ROUTE_UPDATE, PLUGIN_ROUTE_AGENTS, OPENCODE1_UPDATE_COMMAND, OPENCODE1_INSTALL_COMMAND, NATIVE_INSTALL, APPDATA_ENV, CONFIG_TOML_FILE, SETUP_BACKUP_DIR_NAME, SETUP_MANIFEST_FILE, CLAUDE_CONFIG_DIR_ENV, CODEX_HOME_ENV, COPILOT_HOME_ENV, GEMINI_CLI_HOME_ENV, DATA_DIR_ENV, DATA_ROOT, HOST_PLUGINS_DIR_NAME, PLUGIN_CACHE_DIR_NAME, KIRO_HOME_ENV, OMP_APP_DIR, OMP_PLUGINS_DIR, OPENCODE_CONFIG_DIR_ENV, PI_AGENT_DIR, PI_AGENT_DIR_ENV, PI_CONFIG_DIR_ENV, VSCODE_USER_DIR_SEGMENTS, XDG_CACHE_HOME_ENV, XDG_CONFIG_HOME_ENV, XDG_DATA_HOME_ENV, OPENCODE_CACHE_HOME_SEGS } from "../contracts/constants.ts";
+import { AGENT_HOME_DIR, UPGRADE_HOST_COMMAND, NPM_ROUTE_UPDATE, PLUGIN_ROUTE_AGENTS, OPENCODE1_UPDATE_COMMAND, OPENCODE1_INSTALL_COMMAND, NATIVE_INSTALL, APPDATA_ENV, CONFIG_TOML_FILE, SETUP_BACKUP_DIR_NAME, SETUP_MANIFEST_FILE, CLAUDE_CONFIG_DIR_ENV, CODEX_HOME_ENV, COPILOT_HOME_ENV, GEMINI_CLI_HOME_ENV, DATA_DIR_ENV, DATA_ROOT, HOST_PLUGINS_DIR_NAME, PLUGIN_CACHE_DIR_NAME, KIRO_HOME_ENV, OMP_APP_DIR, OMP_PLUGINS_DIR, OPENCODE_CONFIG_DIR_ENV, PI_AGENT_DIR, PI_AGENT_DIR_ENV, PI_CONFIG_DIR_ENV, VSCODE_USER_DIR_SEGMENTS, XDG_CACHE_HOME_ENV, XDG_CONFIG_HOME_ENV, XDG_DATA_HOME_ENV, OPENCODE_CACHE_HOME_SEGS, DSH_HOME_ENV, DSH_PROFILE_ENV, DSH_DEFAULT_PROFILE, DSH_PROFILES_DIR } from "../contracts/constants.ts";
 import { CtxError } from "../contracts/errors.ts";
 
 /** The one home rule. An empty value counts as unset; null when nothing is set (D-M3-F-8).
@@ -148,6 +148,7 @@ export function claudeProfileEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platfo
  *  marketplace plugin in <home>/plugins/cache/...; a bundle in no plugins/cache dir is the npm route (npm, then setup). */
 export function hostUpdateCommand(agent: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, hostMajor?: number, bundleDir?: string): string {
   if (agent === "opencode" && hostMajor === 1) return OPENCODE1_UPDATE_COMMAND;
+  if (agent === "dsh") return `dsh plugin --profile ${dshProfileOf(env)} update context-mode`;
   if (bundleDir !== undefined && PLUGIN_ROUTE_AGENTS.has(agent) && codexPluginHomeOf(bundleDir) === null) return NPM_ROUTE_UPDATE(agent);
   const cmd = UPGRADE_HOST_COMMAND[agent as keyof typeof UPGRADE_HOST_COMMAND];
   if (agent !== "claude-code") return cmd;
@@ -160,6 +161,11 @@ export function hostUpdateCommand(agent: string, env: NodeJS.ProcessEnv, platfor
 export function hostInstallCommands(agent: string, hostMajor?: number): readonly string[] {
   if (agent === "opencode" && hostMajor === 1) return [OPENCODE1_INSTALL_COMMAND];
   return NATIVE_INSTALL[agent] ?? [];
+}
+
+/** DSH's own install command for the active profile. */
+export function dshInstallCommand(env: NodeJS.ProcessEnv): string {
+  return `dsh plugin --profile ${dshProfileOf(env)} add context-mode`;
 }
 
 /** D-WIN-OPENCODE-DIR-1: the dir OpenCode reads opencode.json and skills/ from: $OPENCODE_CONFIG_DIR when set and not
@@ -216,6 +222,23 @@ export function ompPluginsDirOf(env: NodeJS.ProcessEnv, home: string, platform: 
     if (existsSync(app)) return join(app, OMP_PLUGINS_DIR);
   }
   return join(root, OMP_PLUGINS_DIR);
+}
+
+/** DeepSeek Harness home: $DSH_HOME when set and not empty, else <home>/.dsh. */
+export function dshHomeOf(env: NodeJS.ProcessEnv, home: string): string {
+  const dir = env[DSH_HOME_ENV];
+  return dir !== undefined && dir !== "" ? dir : join(home, ...AGENT_HOME_DIR.dsh);
+}
+
+/** DSH profile name: $DSH_PROFILE when set and not empty, else "web" (the shipped web profile). */
+export function dshProfileOf(env: NodeJS.ProcessEnv): string {
+  const profile = env[DSH_PROFILE_ENV];
+  return profile !== undefined && profile !== "" ? profile : DSH_DEFAULT_PROFILE;
+}
+
+/** DSH profile dir: <DSH home>/profiles/<profile>. */
+export function dshProfileDirOf(env: NodeJS.ProcessEnv, home: string, profile: string = dshProfileOf(env)): string {
+  return join(dshHomeOf(env, home), DSH_PROFILES_DIR, profile);
 }
 
 /** D-WIN-VSCODE-MCP-1: the VS Code user-profile dir (default profile, holds mcp.json and settings.json). Rule of VS Code's

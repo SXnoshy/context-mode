@@ -161,5 +161,18 @@
       "sessionId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
       "cwd": "/tmp/project"
     }
+  },
+  "dsh": {
+    "event": "PreToolUse",
+    "payload": {
+      "type": "tools/pre-execute",
+      "sessionId": "dddddddd-dddd-dddd-dddd-dddddddddddd",
+      "cwd": "/tmp/project",
+      "toolName": "bash",
+      "toolCallId": "call_dddddddd",
+      "input": {
+        "command": "echo gp3-fixture-probe"
+      }
+    }
   }
 }

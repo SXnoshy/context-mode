@@ -1103,7 +1103,7 @@ describe("[WHO] D-REL-WHO-1 release plan: who gets this release", { concurrency:
   const PLAN = path.join(REPO, "scripts", "release", "plan.mjs");
   const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"];
   const reach = () => import(pathToFileURL(path.join(REPO, "scripts", "release", "reach.mjs")).href);
-  const ALL = ["claude-code", "codex", "gemini", "qwen", "copilot-cli", "vscode", "kiro", "zcode", "pi", "opencode", "omp"];
+  const ALL = ["claude-code", "codex", "gemini", "qwen", "copilot-cli", "vscode", "kiro", "zcode", "pi", "opencode", "omp", "dsh"];
 
   test("docs, tests, CI, bench and e2e reach no agent", async () => {
     const { reachOf } = await reach();
@@ -1121,6 +1121,8 @@ describe("[WHO] D-REL-WHO-1 release plan: who gets this release", { concurrency:
     const { reachOf } = await reach();
     assert.deepEqual(reachOf(["src/adapters/pi.ts"]), ["pi"]);
     assert.deepEqual(reachOf(["src/entries/opencode.ts"]), ["opencode"]);
+    assert.deepEqual(reachOf(["src/adapters/dsh.ts"]), ["dsh"]); // ADR-0028
+    assert.deepEqual(reachOf(["src/entries/dsh.ts"]), ["dsh"]);
     assert.deepEqual(reachOf(["src/setup/codex-trust.ts"]), ["codex"]);
     assert.deepEqual(reachOf(["src/setup/copilot-hooks.ts"]), ["copilot-cli"]);
     assert.deepEqual(reachOf(["src/setup/zcode-gate.ts"]), ["zcode"]);
@@ -1146,7 +1148,7 @@ describe("[WHO] D-REL-WHO-1 release plan: who gets this release", { concurrency:
       "| Codex | GitHub, npm for the hook trust step after each update | `codex plugin marketplace upgrade context-mode` |",
       "| Pi | npm | `pi update --extensions` |",
       "",
-      "Same version, no code change: Gemini CLI, Qwen Code, Copilot CLI, VS Code (Copilot), Kiro, ZCode, OpenCode, OMP.",
+      "Same version, no code change: Gemini CLI, Qwen Code, Copilot CLI, VS Code (Copilot), Kiro, ZCode, OpenCode, OMP, DeepSeek Harness.",
     ].join("\n"));
     assert.ok(!whoGetsTable(ALL).includes("Same version"), "every agent reached: no extra line");
   });

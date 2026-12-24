@@ -506,7 +506,7 @@ const READ_IMAGES_AND_PDF: readonly ReadMediaType[] = Object.freeze([...READ_IMA
  *  A host with no checked media path keeps the size deny for every file. */
 export const READ_MEDIA_BY_AGENT: Readonly<Record<AgentId, readonly ReadMediaType[]>> = Object.freeze({
   "claude-code": READ_IMAGES_AND_PDF, gemini: READ_IMAGES_AND_PDF, qwen: READ_IMAGES_AND_PDF, opencode: READ_IMAGES_AND_PDF,
-  pi: READ_IMAGES, omp: READ_IMAGES, vscode: READ_IMAGES, zcode: READ_IMAGES, "copilot-cli": [], codex: [], kiro: [],
+  pi: READ_IMAGES, omp: READ_IMAGES, vscode: READ_IMAGES, zcode: READ_IMAGES, "copilot-cli": [], codex: [], kiro: [], dsh: [],
 });
 
 // impl/09 §4 hooks dispatch (DEVIATIONS D-M3-H2-1..6). Keys and texts the dispatch reads; no numbers.
@@ -810,6 +810,7 @@ export const AGENT_HOME_DIR: Readonly<Record<AgentId, readonly string[]>> = Obje
   "claude-code": [".claude"], codex: [".codex"], gemini: [".gemini"], qwen: [".qwen"], "copilot-cli": [".copilot"],
   vscode: [".vscode"], kiro: [".kiro"], zcode: [".zcode"], pi: [".pi"], opencode: [".config", "opencode"],
   omp: [".omp"], // ADR-0026: OMP data and plugins live under ~/.omp
+  dsh: [".dsh"], // DeepSeek Harness: profiles and plugins live under $DSH_HOME (default ~/.dsh)
 });
 export const UPGRADE_RESTART_LINE = "restart needed"; // impl/07 §6 step 8
 export const UPGRADE_HOST_AREA = "host update"; // impl/07 §6 step 4
@@ -931,6 +932,7 @@ export const HOOK_HOST_FILE: Readonly<Record<AgentId, {
   pi: null,
   opencode: null,
   omp: null, // ADR-0026: in-process, no hook file
+  dsh: null, // in-process Cordis plugin, no hook file
 });
 export const TOOL_HOOK_EVENTS: readonly string[] = Object.freeze(["PreToolUse", "PostToolUse"]); // canonical events that carry the matcher
 export const HOOK_MATCHER_FIELD = "matcher";
@@ -1030,6 +1032,7 @@ export const UPGRADE_HOST_COMMAND: Readonly<Record<AgentId, string>> = Object.fr
   qwen: "qwen extensions update context-mode",
   pi: "pi update --extensions",
   omp: "omp plugin upgrade context-mode", // ADR-0026 decision 4: OMP native update
+  dsh: "dsh plugin --profile web update context-mode", // DSH native plugin update (profile web; set DSH_PROFILE for another profile)
   opencode: "opencode plugin update",
   "copilot-cli": "npm i -g context-mode && context-mode setup --agents copilot-cli",
   vscode: "npm i -g context-mode && context-mode setup --agents vscode",
@@ -1123,6 +1126,15 @@ export const XDG_DATA_HOME_ENV = "XDG_DATA_HOME"; // #1415 D-OMP-STORE-PATH-1: O
 export const PI_CONFIG_DIR_ENV = "PI_CONFIG_DIR"; // #1415 D-OMP-STORE-PATH-1: OMP config root <home>/<it>, default <home>/.omp; a path only, never the agent id
 export const OMP_APP_DIR = "omp"; // #1415 D-OMP-STORE-PATH-1: OMP APP_NAME, the dir under $XDG_DATA_HOME
 export const OMP_PLUGINS_DIR = "plugins"; // ADR-0026 decision 7: <OMP data root>/plugins holds omp-plugins.lock.json and package.json
+// DeepSeek Harness (DSH): $DSH_HOME/profiles/<profile>/package.json holds dependencies and dsh.profile.bundles.
+export const DSH_HOME_ENV = "DSH_HOME";
+export const DSH_PROFILE_ENV = "DSH_PROFILE";
+export const DSH_DEFAULT_PROFILE = "web";
+export const DSH_PROFILES_DIR = "profiles";
+export const DSH_PLUGIN_ADD = (profile: string): string => `dsh plugin --profile ${profile} add context-mode`;
+export const DSH_PLUGIN_REMOVE = (profile: string): string => `dsh plugin --profile ${profile} remove context-mode`;
+export const DSH_PLUGIN_UPDATE = (profile: string): string => `dsh plugin --profile ${profile} update context-mode`;
+export const DSH_LIST_COMMAND = (profile: string): string => `dsh plugin --profile ${profile} list`;
 export const CONFIG_TOML_FILE = "config.toml"; // codex
 export const CONFIG_JSON_FILE = "config.json"; // zcode cli/
 export const ZCODE_CLI_DIR = "cli";
@@ -1332,6 +1344,7 @@ export const NATIVE_INSTALL: Readonly<Record<string, readonly string[]>> = Objec
   opencode: ["opencode plugin add context-mode"],
   pi: ["pi install npm:context-mode"],
   omp: ["omp plugin install context-mode"], // ADR-0026 decision 4: OMP native install
+  dsh: ["dsh plugin --profile web add context-mode"], // DSH native plugin install (profile web; set DSH_PROFILE for another profile)
   "copilot-cli": ["npm i -g context-mode", "context-mode setup --agents copilot-cli"],
   vscode: ["npm i -g context-mode", "context-mode setup --agents vscode"],
   kiro: ["npm i -g context-mode", "context-mode setup --agents kiro"],

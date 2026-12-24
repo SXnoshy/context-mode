@@ -69,7 +69,7 @@ M7 is not done. Open items are listed in `https://github.com/mksglu/context-mode
 
 ## 2. Scope
 
-- **[D] Agents (11):** Claude Code, Codex CLI, Gemini CLI, Qwen Code, Copilot CLI, VS Code Copilot, Kiro, ZCode, Pi, OpenCode 2, OMP. OMP came back as its own agent in ADR-0026.
+- **[D] Agents (12):** Claude Code, Codex CLI, Gemini CLI, Qwen Code, Copilot CLI, VS Code Copilot, Kiro, ZCode, Pi, OpenCode 2, OMP, DeepSeek Harness. OMP came back as its own agent in ADR-0026; DeepSeek Harness joins in ADR-0028.
 - **[D] Removed:** agy (PRD §15.5), Cursor, JetBrains, Zed, Kimi, Kilo, OpenClaw, OpenCode 1.x, Codex Desktop.
 - **[D]** One `context.db` per project (G21, ADR-0002). Users install with `npm i -g context-mode && context-mode setup` (ADR-0019); the git `release` branch stays for the Claude Code marketplace (G12–G14, G22). Users get 3 command skills (`/ctx-stats`, `/ctx-doctor`, `/ctx-upgrade`) plus this repo's own `/release` skill (not shipped to users); `ctx_doctor` and `ctx_upgrade` are MCP tools; `context-mode doctor` and `context-mode upgrade` are the CLI forms that can fix (ADR-0010, ADR-0019 section 2).
 
@@ -268,7 +268,7 @@ Marketplace installs: the host's own update command is the path; `ctx_upgrade` r
 
 ### 3.10 Removed-agent files [D]
 
-Removed from the repo, not only from the release tree (paths from `origin/main` @ `5869f4fa`). OMP left this list on 2026-11-14: it is the 11th agent again (ADR-0026) and runs the Pi entry, so its v1 paths below stay removed:
+Removed from the repo, not only from the release tree (paths from `origin/main` @ `5869f4fa`). OMP left this list on 2026-11-14: it is the 11th agent again (ADR-0026) and runs the Pi entry, so its v1 paths below stay removed. DeepSeek Harness is the 12th agent (ADR-0028) and never had v1 paths:
 `.cursor-plugin/`, `.openclaw-plugin/`, `openclaw.plugin.json`, `configs/{antigravity,antigravity-cli,cursor,jetbrains-copilot,kilo,kimi,omp,openclaw,zed}/`, `hooks/{antigravity-cli,cursor,jetbrains-copilot,kimi}/`, `hooks/formatters/cursor.mjs`, `src/adapters/{antigravity,antigravity-cli,cursor,jetbrains-copilot,kimi,omp,openclaw,zed}/`, `docs/adapters/{kimi-code,openclaw}.md`, `docs/jetbrains-copilot.md`, `scripts/install-openclaw-plugin.sh`, `scripts/lib/register-openclaw-config.mjs`, `scripts/test-openclaw-e2e.sh`, `.github/workflows/openclaw-e2e.yml`, `.claude/skills/context-mode-ops/`, and the `openclaw` key in `package.json`. A CI check (GS5) fails if any of these names reappears.
 
 ## 4. Repository layout deltas

@@ -96,6 +96,18 @@ Remove:
 omp plugin uninstall context-mode
 ```
 
+### DeepSeek Harness ([page](docs/install/dsh.md))
+
+```sh
+dsh plugin --profile web add context-mode
+```
+
+Remove:
+
+```sh
+dsh plugin --profile web remove context-mode
+```
+
 ### OpenCode ([page](docs/install/opencode.md))
 
 ```sh

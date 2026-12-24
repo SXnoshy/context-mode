@@ -1485,7 +1485,7 @@ describe("ADR-0007 call shape on every host", () => {
     await o.client.close();
   });
 
-  const MCP_AGENTS = AGENT_IDS.filter((a) => a !== "pi" && a !== "opencode");
+  const MCP_AGENTS = AGENT_IDS.filter((a) => a !== "pi" && a !== "opencode" && a !== "dsh");
 
   test("every MCP host gets the same tools/list: required kept, example first, identical text", async () => {
     let first;

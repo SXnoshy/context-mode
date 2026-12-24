@@ -17,7 +17,7 @@ import {
 } from "../contracts/constants.ts";
 import type { AdapterRow, AgentId, DoctorRow } from "../contracts/types.ts";
 import { hasReplace } from "../../adapters/table.ts";
-import { claudeDirOf, codexDirOf, copilotDirOf, homeDirOf, kiroDirOf, ompPluginsDirOf, opencodeCacheDirOf, opencodeDirOf, ownMcpFileOf, piAgentDirOf } from "../project/config-dir.ts";
+import { claudeDirOf, codexDirOf, copilotDirOf, dshInstallCommand, dshProfileDirOf, dshProfileOf, homeDirOf, kiroDirOf, ompPluginsDirOf, opencodeCacheDirOf, opencodeDirOf, ownMcpFileOf, piAgentDirOf } from "../project/config-dir.ts";
 import { hostText } from "./host-text.ts";
 import { detectV1, opencodeBareLoadsV1, type V1Scope } from "./detect-v1.ts";
 import { hostConfigValueAt, isNodeCommand, mergeOwnEntries, opencodeConfigFile, opencodePluginFile, parseHostConfig, readHostConfig } from "./host-config.ts";
@@ -447,6 +447,7 @@ export function checkHostConfig(row: AdapterRow, env: NodeJS.ProcessEnv, worktre
   }
   if (row.id === "pi") return checkPiInstall(env, home, worktree);
   if (row.id === "omp") return checkOmpInstall(env, home);
+  if (row.id === "dsh") return checkDshInstall(env, home);
   const seen = new Map<string, unknown>();
   if (row.id === "opencode") {
     const hidden = opencodeJsoncHidesPlugin(opencodeDirOf(env, home), opencodeCacheDirOf(env, home), seen);
@@ -524,6 +525,27 @@ function checkOmpInstall(env: NodeJS.ProcessEnv, home: string): DoctorRow {
     if (lost !== undefined) return fail("D3", D3_DETAIL([PART_MCP]) + D4_REASON_JOIN + lost, OMP_MARKET_INSTALL);
   }
   return { ...pass("D3"), detail: lock };
+}
+
+/** DeepSeek Harness D3: the active profile's package.json lists context-mode in dependencies and in
+ *  dsh.profile.bundles, and the installed package's dsh.bundle.patch file exists. Fix lines are DSH's own verbs. */
+function checkDshInstall(env: NodeJS.ProcessEnv, home: string): DoctorRow {
+  const profile = dshProfileOf(env);
+  const dir = dshProfileDirOf(env, home, profile);
+  const pkgFile = join(dir, "package.json");
+  const doc = readJson(pkgFile);
+  const deps = doc?.dependencies;
+  const bundles = (doc?.dsh as { profile?: { bundles?: unknown } } | undefined)?.profile?.bundles;
+  const installed = typeof deps === "object" && deps !== null && Object.hasOwn(deps as Record<string, unknown>, SERVER_KEY);
+  const selected = Array.isArray(bundles) && bundles.includes(SERVER_KEY);
+  if (!installed || !selected) return fail("D3", D3_DETAIL([PART_MCP]) + D4_REASON_JOIN + pkgFile, dshInstallCommand(env));
+  const pkgDir = join(dir, "node_modules", SERVER_KEY);
+  const manifest = readJson(join(pkgDir, PI_PACKAGE_JSON_FILE));
+  const patch = (manifest?.dsh as { bundle?: { patch?: unknown } } | undefined)?.bundle?.patch;
+  if (typeof patch !== "string" || !existsSync(resolve(pkgDir, patch))) {
+    return fail("D3", D3_DETAIL([PART_MCP]) + D4_REASON_JOIN + join(pkgDir, PI_PACKAGE_JSON_FILE), dshInstallCommand(env));
+  }
+  return { ...pass("D3"), detail: pkgFile };
 }
 
 /** ADR-0026 support matrix rows 9, 11, 25, 28 and 23 (D-OMP-DOCTOR-1): info lines under the OMP report. `version` is the

@@ -773,6 +773,13 @@ describe("ADR-0019 cli", () => {
           } else {
             assert.equal(step.kind, "run");
             fakeAgentBin(s, step.argv[0]);
+            if (step.argv[0] === "dsh") {
+              const profile = path.join(s.home, ".dsh", "profiles", "web");
+              const pkgDir = step.argv[step.argv.length - 1];
+              mkdirSync(path.join(profile, "node_modules"), { recursive: true });
+              writeFileSync(path.join(profile, "package.json"), JSON.stringify({ name: "dsh-profile-web", private: true, dependencies: { "context-mode": "*" }, dsh: { profile: { bundles: ["context-mode"] } } }, null, 2));
+              cpSync(pkgDir, path.join(profile, "node_modules", "context-mode"), { recursive: true });
+            }
             const c = spawnSync(step.argv[0], step.argv.slice(1), { env: s.env, input: step.input ?? "", encoding: "utf8" });
             assert.equal(c.status, 0, c.stderr);
           }
